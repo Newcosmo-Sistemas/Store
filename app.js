@@ -1,5 +1,5 @@
 // TechPOS SaaS · Frontend (panel tipo dashboard)
-const API_URL = 'https://script.google.com/macros/s/AKfycbz33bjkxhj21uqAAFO4aqgtS0vU13iZW-1-rp_RgtsOPn8CMA5Iti1x4-0pfmkUCU_PCw/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbzjQA9ToJ-Kf6ZDSEFU06LFQvYClOpJYJ0AaK9O-UeAM5WKgHpDyFZKr3pSq_ILjwTqUw/exec';
 const IGV_RATE = 0.18, LOW_STOCK = 3, EXPIRY_WARN_DAYS = 15;
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const money = n => 'S/ ' + Number(n || 0).toFixed(2);
