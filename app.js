@@ -1,5 +1,5 @@
 // TechPOS SaaS · Frontend (panel tipo dashboard)
-const API_URL = 'https://script.google.com/macros/s/AKfycbxYuE58JESpBCuUvX7jS0HuxJZsFnIRkFKQh4xecbhCKII-zQa68APh7_olaR6rB6F3/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbz33bjkxhj21uqAAFO4aqgtS0vU13iZW-1-rp_RgtsOPn8CMA5Iti1x4-0pfmkUCU_PCw/exec';
 const IGV_RATE = 0.18, LOW_STOCK = 3, EXPIRY_WARN_DAYS = 15;
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const money = n => 'S/ ' + Number(n || 0).toFixed(2);
@@ -16,7 +16,7 @@ const daysLeft = v => { const d = parseD(v); return d ? Math.ceil((d - Date.now(
 const daysText = v => { const n = daysLeft(v); return n === null ? '' : n < 0 ? `hace ${-n} d` : n === 0 ? 'hoy' : `en ${n} d`; };
 
 const state = {productos: [], ventas: [], cart: [], cat: 'Todas', q: '', token: '', user: null, view: '', loaded: false,
-  businesses: [], adminUsers: [], teamUsers: [], tenantReports: null, auditLogs: [], userFilter: '', userScope: 'admin', paying: false};
+  businesses: [], adminUsers: [], teamUsers: [], tenantReports: null, auditLogs: [], userFilter: '', userScope: 'admin', paying: false, cajaInfo: null, lastSale: null};
 
 /* ---------- Utilidades de UI ---------- */
 let toastTimer;
@@ -73,8 +73,8 @@ function hbars(el, items, fmt = v => v) {
 
 /* ---------- Navegación ---------- */
 const NAV = {
-  SUPERADMIN: [['adash', 'Panel general', 'home'], ['businesses', 'Negocios', 'building'], ['users', 'Usuarios', 'users'], ['systemReport', 'Reportes y auditoría', 'shield']],
-  BUSINESS_ADMIN: [['dash', 'Resumen', 'home'], ['pos', 'Punto de venta', 'cart'], ['inv', 'Inventario', 'box'], ['reports', 'Reportes', 'file'], ['team', 'Mi equipo', 'users']],
+  SUPERADMIN: [['adash', 'Panel general', 'home'], ['businesses', 'Negocios', 'building'], ['users', 'Usuarios', 'users'], ['systemReport', 'Reportes y auditoría', 'shield'], ['sbackup', 'Respaldos', 'box']],
+  BUSINESS_ADMIN: [['dash', 'Resumen', 'home'], ['pos', 'Punto de venta', 'cart'], ['inv', 'Inventario', 'box'], ['reports', 'Reportes', 'file'], ['team', 'Mi equipo', 'users'], ['backup', 'Respaldo', 'shield']],
   CAJERO: [['pos', 'Punto de venta', 'cart']], VENDEDOR: [['pos', 'Punto de venta', 'cart']], BUSINESS_USER: [['pos', 'Punto de venta', 'cart']],
   ALMACEN: [['inv', 'Inventario', 'box']]
 };
@@ -82,12 +82,13 @@ const TITLES = {
   adash: ['Panel general', 'Licencias, negocios y actividad del sistema'], businesses: ['Negocios', 'Altas, licencias y suspensiones'],
   users: ['Usuarios', 'Edita usuarios y restablece claves de cualquier negocio'], systemReport: ['Reportes y auditoría', 'Quién hizo qué y cuándo'],
   dash: ['Resumen', 'Cómo va tu negocio'], pos: ['Punto de venta', 'Busca o escanea productos y cobra'], inv: ['Inventario', 'Productos, precios y stock'],
-  reports: ['Reportes', 'Ventas, kardex e inventario valorizado'], team: ['Mi equipo', 'Empleados y permisos de tu negocio']
+  reports: ['Reportes', 'Ventas, caja, kardex e inventario valorizado'], team: ['Mi equipo', 'Empleados y permisos de tu negocio'],
+  backup: ['Respaldo', 'Descarga una copia de tu información'], sbackup: ['Respaldos del sistema', 'Copias de seguridad de todos los negocios']
 };
 const DATA_VIEWS = ['dash', 'pos', 'inv'];
 const LOADERS = {
   adash: () => loadAdminDash(), businesses: () => loadBusinesses(), users: () => loadAdminUsers(), systemReport: () => loadSystemReport(),
-  reports: () => loadTenantReports(), team: () => loadTeam(), dash: () => ensureData(), pos: () => ensureData(), inv: () => ensureData()
+  reports: () => loadTenantReports(), team: () => loadTeam(), backup: () => showBackupInfo(), sbackup: () => {}, dash: () => ensureData(), pos: () => ensureData(), inv: () => ensureData()
 };
 function ensureData() { return state.loaded ? renderAll() : refresh(); }
 
@@ -139,7 +140,7 @@ $('#loginForm').addEventListener('submit', async e => {
 });
 async function logout(silent) {
   if (!silent) { try { await api.post({action: 'logout'}); } catch (e) {} }
-  state.token = ''; state.user = null; state.loaded = false; state.cart = []; state.productos = []; state.ventas = []; state.businesses = []; state.adminUsers = []; state.teamUsers = []; state.tenantReports = null; state.auditLogs = [];
+  state.token = ''; state.user = null; state.loaded = false; state.cart = []; state.productos = []; state.ventas = []; state.businesses = []; state.adminUsers = []; state.teamUsers = []; state.tenantReports = null; state.auditLogs = []; state.cajaInfo = null; state.lastSale = null;
   try { sessionStorage.clear(); } catch (e) {}
   $$('dialog[open]').forEach(d => d.close());
   $('#appScreen').classList.add('hidden'); $('#loginScreen').classList.remove('hidden');
@@ -151,10 +152,29 @@ $('#togglePass').onclick = () => { const i = $('#loginPass'), show = i.type === 
    NEGOCIO: datos, POS, inventario
    ====================================================================== */
 async function refresh() {
-  try { const d = await api.load(); state.productos = d.productos || []; state.ventas = d.ventas || []; state.loaded = true; renderAll(); }
-  catch (e) { fail(e); }
+  try {
+    const d = await api.load(); state.productos = d.productos || []; state.ventas = d.ventas || [];
+    if (canCash() && state.view === 'pos') await loadCaja(true);
+    state.loaded = true; renderAll();
+  } catch (e) { fail(e); }
 }
-function renderAll() { renderCats(); renderGrid(); renderCart(); renderInventory(); renderRestock(); renderDashboard(); }
+const canCash = () => !!state.user && state.user.role !== 'ALMACEN' && state.user.role !== 'SUPERADMIN';
+const cajaOpen = () => !canCash() || !!state.cajaInfo?.caja;
+async function loadCaja(silent) {
+  try { state.cajaInfo = await api.post({action: 'caja_estado'}); }
+  catch (e) { if (!silent || e.fatal) throw e; }
+  if (!silent) renderCajaBar();
+}
+function renderCajaBar() {
+  const bar = $('#cajaBar'); if (!canCash()) return bar.classList.add('hidden');
+  bar.classList.remove('hidden');
+  const c = state.cajaInfo?.caja, last = state.lastSale ? `<button id="btnReprintLast" class="link">Reimprimir última venta</button>` : '';
+  bar.innerHTML = c
+    ? `<span class="badge b-ok">Caja abierta</span><span class="text-sm flex-1 min-w-0">Desde ${esc(fmtDT(c.Apertura))} · ${esc(c.Usuario_Apertura)} · Efectivo esperado <b>${money(state.cajaInfo.esperado)}</b></span>${last}<button id="btnCajaClose" class="btn-sec btn-sm">Cerrar caja</button>`
+    : `<span class="badge b-bad">Caja cerrada</span><span class="muted text-sm flex-1 min-w-0">Abre la caja para empezar a vender.</span>${last}<button id="btnCajaOpen" class="btn btn-sm">Abrir caja</button>`;
+  renderCart();
+}
+function renderAll() { renderCats(); renderGrid(); renderCajaBar(); renderCart(); renderInventory(); renderRestock(); renderDashboard(); }
 
 function renderCats() {
   const cats = ['Todas', ...new Set(state.productos.map(p => p.Categoria).filter(Boolean))];
@@ -191,7 +211,7 @@ function totals() {
 function renderCart() {
   $('#cart').innerHTML = state.cart.map(l => `<div class="cart-line"><div class="flex-1 min-w-0"><div class="font-medium truncate">${esc(l.nombre)}</div><div class="muted text-xs">${money(l.precio)} × ${l.cant} = ${money(l.precio * l.cant)}</div></div><button class="qty" data-q="-1" data-sku="${esc(l.sku)}" aria-label="Quitar uno">−</button><b>${l.cant}</b><button class="qty" data-q="1" data-sku="${esc(l.sku)}" aria-label="Agregar uno">+</button></div>`).join('') || '<p class="empty">El carrito está vacío</p>';
   const t = totals(); $('#tSub').textContent = money(t.subtotal); $('#tIgv').textContent = money(t.igv); $('#tTot').textContent = money(t.total);
-  $('#btnPay').disabled = !state.cart.length;
+  $('#btnPay').disabled = !state.cart.length || !cajaOpen();
 }
 function renderInventory() {
   const q = ($('#invSearch').value || '').trim().toLowerCase();
@@ -200,8 +220,11 @@ function renderInventory() {
 }
 function renderRestock() {
   const sel = $('#restockSku'), cur = sel.value;
-  sel.innerHTML = state.productos.map(p => `<option value="${esc(p.SKU)}">${esc(p.SKU)} – ${esc(p.Nombre)}</option>`).join('');
-  if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+  const opts = state.productos.map(p => `<option value="${esc(p.SKU)}">${esc(p.SKU)} – ${esc(p.Nombre)}</option>`).join('');
+  sel.innerHTML = opts; if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+  const adj = $('#adjustSku'), curA = adj.value;
+  adj.innerHTML = opts; if (curA && [...adj.options].some(o => o.value === curA)) adj.value = curA;
+  updateAdjustPreview();
 }
 
 function parseItems(v) { try { return JSON.parse(v.Productos_JSON) || []; } catch (e) { return []; } }
@@ -217,18 +240,59 @@ function renderDashboard() {
   vbars($('#salesChart'), days, v => 'S/ ' + Math.round(v));
   const count = {}; V.forEach(v => parseItems(v).forEach(i => count[i.nombre] = (count[i.nombre] || 0) + Number(i.cant)));
   hbars($('#topProducts'), Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([label, value]) => ({label, value})), v => v + ' uds.');
-  $('#salesBody').innerHTML = V.slice(-10).reverse().map(v => `<tr><td>${esc(v.ID_Venta)}</td><td>${esc(fmtDT(v.Fecha))}</td><td>${esc(v.Cliente_Nombre)}</td><td>${esc(v.Metodo_Pago)}</td><td class="num">${money(v.Total)}</td><td><button class="link" data-reprint="${esc(v.ID_Venta)}">Reimprimir</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Aún no hay ventas registradas.</td></tr>';
+  $('#salesBody').innerHTML = V.slice(-10).reverse().map(v => `<tr><td>${esc(nroCI(v))}</td><td>${esc(fmtDT(v.Fecha))}</td><td>${esc(v.Cliente_Nombre)}</td><td>${esc(v.Metodo_Pago)}</td><td class="num">${money(v.Total)}</td><td class="whitespace-nowrap"><button class="link" data-reprint="${esc(v.ID_Venta)}" data-fmt="ticket">Ticket</button> · <button class="link" data-reprint="${esc(v.ID_Venta)}" data-fmt="a4">A4</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Aún no hay ventas registradas.</td></tr>';
   $('#lowStock').innerHTML = low.slice(0, 8).map(p => `<div class="flex justify-between gap-2 py-1 text-sm"><span class="truncate">${esc(p.Nombre)}</span><span class="badge b-bad">${esc(p.Stock)}</span></div>`).join('') || '<p class="empty">Sin alertas de stock.</p>';
 }
 
-/* Ticket: se imprime desde un iframe oculto (no lo bloquean los bloqueadores de ventanas emergentes). */
-function printTicket(v) {
-  if (!v) return;
-  const rows = parseItems(v).map(i => `<tr><td>${esc(i.cant)} x ${esc(i.nombre)}</td><td style="text-align:right">${money(i.cant * i.precio)}</td></tr>`).join('');
-  const html = `<html><head><title>${esc(v.ID_Venta)}</title><style>@page{size:80mm auto;margin:3mm}body{font-family:monospace;font-size:12px;width:72mm}table{width:100%}h3,p{text-align:center;margin:.3em 0}</style></head><body><h3>${esc(state.user?.businessName || 'TechPOS')}</h3><p>${esc(v.ID_Venta)}</p><p>${esc(fmtDT(v.Fecha))}</p><hr><p>Cliente: ${esc(v.Cliente_Nombre)}</p><table>${rows}</table><hr><p>Subtotal: ${money(v.Subtotal)}</p><p>IGV: ${money(v.IGV_Impuesto)}</p><p><b>TOTAL: ${money(v.Total)}</b></p><p>Pago: ${esc(v.Metodo_Pago)}</p></body></html>`;
+/* Comprobantes internos y cierres de caja: se imprimen desde un iframe oculto (no lo bloquean los bloqueadores de ventanas). */
+const nroCI = v => 'CI-' + String(v?.Nro || 0).padStart(6, '0');
+const DOC_NOTE = 'COMPROBANTE INTERNO · No válido como comprobante de pago electrónico';
+function printHtml(html) {
   const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
   const d = f.contentWindow.document; d.open(); d.write(html); d.close();
   setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 250);
+}
+function bizHeader() {
+  const u = state.user || {};
+  return {name: esc(u.businessName || 'TechPOS'), ruc: u.businessRuc ? 'RUC ' + esc(u.businessRuc) : '', tel: u.businessPhone ? 'Tel. ' + esc(u.businessPhone) : ''};
+}
+function printDoc(v, fmt = 'ticket') {
+  if (!v) return;
+  const h = bizHeader(), items = parseItems(v), cli = esc(v.Cliente_Nombre || 'Cliente general'), doc = v.Cliente_Doc ? ' · ' + esc(v.Cliente_Doc) : '';
+  const vend = v.Usuario ? esc(v.Usuario) : '';
+  if (fmt === 'a4') {
+    const rows = items.map(i => `<tr><td class="c">${esc(i.cant)}</td><td>${esc(i.nombre)}<br><small>${esc(i.sku)}</small></td><td class="r">${money(i.precio)}</td><td class="r">${money(i.cant * i.precio)}</td></tr>`).join('');
+    return printHtml(`<html><head><title>${esc(nroCI(v))}</title><style>@page{size:A4;margin:16mm}body{font-family:Arial,sans-serif;font-size:13px;color:#111}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0;text-align:right}.top{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:14px}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin-bottom:14px}table{width:100%;border-collapse:collapse}th{background:#eee;text-align:left;padding:6px;border-bottom:1px solid #999}
+td{padding:6px;border-bottom:1px solid #ddd;vertical-align:top}.c{text-align:center}.r{text-align:right}small{color:#666}.tot{width:260px;margin:14px 0 0 auto}.tot div{display:flex;justify-content:space-between;padding:3px 0}
+.tot .g{font-size:17px;font-weight:bold;border-top:2px solid #111;margin-top:4px;padding-top:6px}.note{margin-top:36px;text-align:center;color:#555;font-size:11px;border-top:1px dashed #999;padding-top:8px}</style></head>
+<body><div class="top"><div><h1>${h.name}</h1><div>${h.ruc}${h.ruc && h.tel ? ' · ' : ''}${h.tel}</div></div><div><h2>COMPROBANTE INTERNO</h2><h2>${esc(nroCI(v))}</h2></div></div>
+<div class="meta"><div><b>Fecha:</b> ${esc(fmtDT(v.Fecha))}</div><div><b>Pago:</b> ${esc(v.Metodo_Pago)}</div><div><b>Cliente:</b> ${cli}${doc}</div><div><b>Atendido por:</b> ${vend || '—'}</div></div>
+<table><thead><tr><th class="c" style="width:60px">Cant.</th><th>Descripción</th><th class="r" style="width:100px">P. unit.</th><th class="r" style="width:110px">Importe</th></tr></thead><tbody>${rows}</tbody></table>
+<div class="tot"><div><span>Subtotal</span><span>${money(v.Subtotal)}</span></div><div><span>IGV (18%)</span><span>${money(v.IGV_Impuesto)}</span></div><div class="g"><span>TOTAL</span><span>${money(v.Total)}</span></div></div>
+<div class="note">${DOC_NOTE}<br>Gracias por su compra</div></body></html>`);
+  }
+  const rows = items.map(i => `<tr><td>${esc(i.cant)} x ${esc(i.nombre)}</td><td style="text-align:right">${money(i.cant * i.precio)}</td></tr>`).join('');
+  printHtml(`<html><head><title>${esc(nroCI(v))}</title><style>@page{size:80mm auto;margin:3mm}body{font-family:monospace;font-size:12px;width:72mm}table{width:100%}h3,p{text-align:center;margin:.3em 0}hr{border:0;border-top:1px dashed #000}.t{display:flex;justify-content:space-between}</style></head>
+<body><h3>${h.name}</h3>${h.ruc ? `<p>${h.ruc}</p>` : ''}${h.tel ? `<p>${h.tel}</p>` : ''}<p><b>COMPROBANTE INTERNO</b></p><p>${esc(nroCI(v))}</p><p>${esc(fmtDT(v.Fecha))}</p>
+<p>Cliente: ${cli}${doc}</p>${vend ? `<p>Atendió: ${vend}</p>` : ''}<hr><table>${rows}</table><hr>
+<div class="t"><span>Subtotal</span><span>${money(v.Subtotal)}</span></div><div class="t"><span>IGV (18%)</span><span>${money(v.IGV_Impuesto)}</span></div><div class="t"><b>TOTAL</b><b>${money(v.Total)}</b></div>
+<p>Pago: ${esc(v.Metodo_Pago)}</p><hr><p style="font-size:10px">${DOC_NOTE}</p><p>¡Gracias por su compra!</p></body></html>`);
+}
+const printTicket = v => printDoc(v, 'ticket');
+function printCierre(c, r) {
+  const h = bizHeader(), por = (r && r.porMetodo) || {};
+  const lines = ['Efectivo', 'Tarjeta', 'Yape/Plin', 'Transferencia'].map(m => `<div class="t"><span>${m} (${por[m]?.n || 0})</span><span>${money(por[m]?.total)}</span></div>`).join('');
+  const dif = Number(c.Diferencia || 0);
+  printHtml(`<html><head><title>Cierre de caja</title><style>@page{size:80mm auto;margin:3mm}body{font-family:monospace;font-size:12px;width:72mm}h3,p{text-align:center;margin:.3em 0}hr{border:0;border-top:1px dashed #000}.t{display:flex;justify-content:space-between}</style></head>
+<body><h3>${h.name}</h3><p><b>CIERRE DE CAJA</b></p><p>${esc(c.ID)}</p><hr>
+<div class="t"><span>Apertura</span><span>${esc(fmtDT(c.Apertura))}</span></div><div class="t"><span>Cierre</span><span>${esc(fmtDT(c.Cierre))}</span></div>
+<div class="t"><span>Abrió</span><span>${esc(c.Usuario_Apertura)}</span></div><div class="t"><span>Cerró</span><span>${esc(c.Usuario_Cierre)}</span></div><hr>
+${lines}<div class="t"><b>Total ventas</b><b>${money(r?.total)}</b></div><hr>
+<div class="t"><span>Monto inicial</span><span>${money(c.Monto_Inicial)}</span></div><div class="t"><span>+ Ventas en efectivo</span><span>${money(c.Ventas_Efectivo)}</span></div>
+<div class="t"><b>Efectivo esperado</b><b>${money(c.Esperado)}</b></div><div class="t"><span>Efectivo contado</span><span>${money(c.Monto_Contado)}</span></div>
+<div class="t"><b>Diferencia</b><b>${dif > 0 ? '+' : ''}${money(dif)}</b></div>${c.Observacion ? `<p>Obs.: ${esc(c.Observacion)}</p>` : ''}<hr><p>Firma: ______________</p></body></html>`);
 }
 
 $('#search').addEventListener('input', e => { state.q = e.target.value; renderGrid(); });
@@ -242,15 +306,19 @@ $('#cats').onclick = e => { const b = e.target.closest('[data-cat]'); if (b) { s
 $('#grid').onclick = e => { const b = e.target.closest('[data-sku]'); if (b) addToCart(b.dataset.sku); };
 $('#cart').onclick = e => { const b = e.target.closest('[data-q]'); if (b) changeQty(b.dataset.sku, Number(b.dataset.q)); };
 $('#btnClear').onclick = () => { state.cart = []; renderCart(); };
-$('#btnPay').onclick = () => { $('#payTotal').textContent = money(totals().total); $('#payDlg').showModal(); };
+$('#btnPay').onclick = () => {
+  if (!cajaOpen()) return toast('Abre la caja antes de cobrar.', false);
+  $('#payTotal').textContent = money(totals().total); $('#payForm').elements.formato.value = localStorage.getItem('tp_fmt') || 'ticket'; $('#payDlg').showModal();
+};
 $('#payForm').onsubmit = async e => {
   e.preventDefault(); if (state.paying) return;           // evita ventas duplicadas por doble clic
   state.paying = true; const btn = $('#btnConfirm'); btn.disabled = true;
-  const f = Object.fromEntries(new FormData(e.target));
+  const f = Object.fromEntries(new FormData(e.target)), fmt = f.formato || 'ticket'; delete f.formato;
+  try { localStorage.setItem('tp_fmt', fmt); } catch (x) {}
   try {
     const d = await api.post({action: 'venta', ...f, items: state.cart.map(l => ({sku: l.sku, cant: l.cant}))});
-    state.cart = []; e.target.reset(); $('#payDlg').close(); renderCart(); toast('Venta registrada'); printTicket(d.venta); await refresh();
-  } catch (err) { fail(err); }
+    state.cart = []; e.target.reset(); $('#payDlg').close(); renderCart(); toast('Venta registrada'); state.lastSale = d.venta; if (fmt !== 'none') printDoc(d.venta, fmt); await refresh();
+  } catch (err) { fail(err); if (/caja está cerrada/i.test(err.message)) { $('#payDlg').close(); try { await loadCaja(); } catch (x) {} } }
   finally { state.paying = false; btn.disabled = false; }
 };
 $('#prodForm').addEventListener('reset', () => setTimeout(() => { $('#prodTitle').textContent = 'Nuevo producto'; $('#prodForm').elements.SKU.readOnly = false; }, 0));
@@ -280,7 +348,92 @@ $('#restockForm').onsubmit = async e => {
     catch (err) { fail(err); }
   });
 };
-$('#salesBody').onclick = e => { const id = e.target.closest('[data-reprint]')?.dataset.reprint; if (id) printTicket(state.ventas.find(v => v.ID_Venta === id)); };
+const reprint = (e, list) => { const b = e.target.closest('[data-reprint]'); if (b) printDoc(list.find(v => v.ID_Venta === b.dataset.reprint), b.dataset.fmt || 'ticket'); };
+$('#salesBody').onclick = e => reprint(e, state.ventas);
+$('#tenantSalesBody').onclick = e => reprint(e, state.tenantReports?.ventas || []);
+
+/* ---------- Caja: apertura y cierre ---------- */
+$('#cajaBar').onclick = async e => {
+  if (e.target.closest('#btnCajaOpen')) { $('#cajaOpenForm').reset(); $('#cajaOpenDlg').showModal(); }
+  if (e.target.closest('#btnReprintLast')) printDoc(state.lastSale, localStorage.getItem('tp_fmt') === 'a4' ? 'a4' : 'ticket');
+  if (e.target.closest('#btnCajaClose')) {
+    try { await loadCaja(); } catch (err) { return fail(err); }
+    const ci = state.cajaInfo; if (!ci?.caja) return toast('No hay una caja abierta.', false);
+    const por = ci.resumen.porMetodo;
+    $('#cajaCloseSummary').innerHTML = `<div><span class="muted">Apertura</span><span>${esc(fmtDT(ci.caja.Apertura))}</span></div><div><span class="muted">Monto inicial</span><span>${money(ci.caja.Monto_Inicial)}</span></div>`
+      + Object.keys(por).map(m => `<div><span class="muted">${esc(m)} (${por[m].n})</span><span>${money(por[m].total)}</span></div>`).join('')
+      + `<div class="grand"><span>Efectivo esperado</span><span id="cajaEsperado">${money(ci.esperado)}</span></div>`;
+    $('#cajaCloseForm').reset(); $('#cajaDiff').textContent = ''; $('#cajaCloseDlg').showModal(); $('#cajaContado').focus();
+  }
+};
+$('#cajaContado').addEventListener('input', e => {
+  const exp = state.cajaInfo?.esperado || 0, v = e.target.value === '' ? null : round2(Number(e.target.value) - exp), el = $('#cajaDiff');
+  el.textContent = v === null ? '' : v === 0 ? 'Cuadra exacto.' : v > 0 ? `Sobran ${money(v)}` : `Faltan ${money(-v)}`;
+  el.style.color = v === null || v === 0 ? '' : v > 0 ? 'var(--warn)' : 'var(--bad)';
+});
+$('#cajaOpenForm').onsubmit = async e => {
+  e.preventDefault();
+  await busy(submitBtn(e), async () => {
+    try { await api.post({action: 'caja_abrir', monto: e.target.elements.monto.value}); $('#cajaOpenDlg').close(); toast('Caja abierta'); await loadCaja(); }
+    catch (err) { fail(err); }
+  });
+};
+$('#cajaCloseForm').onsubmit = async e => {
+  e.preventDefault();
+  await busy(submitBtn(e), async () => {
+    try {
+      const d = await api.post({action: 'caja_cerrar', contado: e.target.elements.contado.value, observacion: e.target.elements.observacion.value});
+      $('#cajaCloseDlg').close(); state.cajaInfo = {caja: null}; renderCajaBar(); toast('Caja cerrada'); printCierre(d.caja, d.resumen);
+    } catch (err) { fail(err); }
+  });
+};
+
+/* ---------- Ajuste de kardex ---------- */
+const ADJ_PH = {CONTEO: 'Stock real contado', SALIDA: 'Unidades a sacar', ENTRADA: 'Unidades a ingresar'};
+function updateAdjustPreview() {
+  const f = $('#adjustForm'), t = f.elements.tipo.value, q = f.elements.cantidad.value, p = state.productos.find(x => String(x.SKU) === f.elements.sku.value);
+  f.elements.cantidad.placeholder = ADJ_PH[t]; f.elements.cantidad.min = t === 'CONTEO' ? 0 : 1;
+  if (!p || q === '') return void ($('#adjustPreview').textContent = p ? 'Stock actual: ' + Number(p.Stock) : '');
+  const cur = Number(p.Stock), n = Number(q), after = t === 'CONTEO' ? n : t === 'SALIDA' ? cur - n : cur + n;
+  $('#adjustPreview').textContent = `Stock actual ${cur} → quedará ${after} (${after - cur >= 0 ? '+' : ''}${after - cur})`;
+  $('#adjustPreview').style.color = after < 0 ? 'var(--bad)' : '';
+}
+['adjustSku', 'adjustTipo', 'adjustQty'].forEach(id => $('#' + id).addEventListener('input', updateAdjustPreview));
+$('#adjustForm').onsubmit = async e => {
+  e.preventDefault();
+  await busy(submitBtn(e), async () => {
+    try {
+      const d = await api.post({action: 'ajustarStock', ...Object.fromEntries(new FormData(e.target))});
+      toast(d.sinCambios ? 'El stock ya coincide con el conteo; no hubo cambios.' : `Stock ajustado: ${d.anterior} → ${d.stock}`);
+      e.target.elements.cantidad.value = ''; e.target.elements.observacion.value = ''; await refresh();
+    } catch (err) { fail(err); }
+  });
+};
+
+/* ---------- Respaldo ---------- */
+function showBackupInfo() {
+  let t = ''; try { t = localStorage.getItem('tp_lastbackup') || ''; } catch (e) {}
+  $('#backupInfo').textContent = t ? 'Último respaldo descargado desde este equipo: ' + fmtDT(t) : 'Aún no has descargado un respaldo desde este equipo.';
+}
+$('#btnBackup').onclick = e => busy(e.currentTarget, async () => {
+  try {
+    toast('Generando respaldo… puede tardar unos segundos');
+    const d = await api.post({action: 'respaldo_descargar'});
+    const bin = atob(d.base64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([arr], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    const a = document.createElement('a'); a.href = url; a.download = d.filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    try { localStorage.setItem('tp_lastbackup', new Date().toISOString()); } catch (x) {}
+    showBackupInfo(); toast('Respaldo descargado');
+  } catch (err) { fail(err); }
+});
+$('#btnBackupAll').onclick = e => busy(e.currentTarget, async () => {
+  const out = $('#backupAllResult'); out.textContent = 'Creando copias en Drive…';
+  try {
+    const d = await api.post({action: 'admin_backup'});
+    const link = /^https:\/\/drive\.google\.com\//.test(d.carpeta || '') ? ` · <a class="link" target="_blank" rel="noopener" href="${esc(d.carpeta)}">Abrir carpeta</a>` : '';
+    out.innerHTML = `<b>${Number(d.copias)}</b> copias creadas el ${esc(fmtDT(d.fecha))}${link}` + ((d.errores || []).length ? `<div class="notice mt-2">${d.errores.map(esc).join('<br>')}</div>` : '');
+  } catch (err) { out.textContent = ''; fail(err); }
+});
 
 /* ======================================================================
    NEGOCIO: equipo (administrador del negocio)
@@ -309,8 +462,9 @@ async function loadTenantReports() {
     const d = await api.post({action: 'tenant_reports', desde: $('#repFrom').value, hasta: $('#repTo').value, sku: $('#repSku').value});
     const r = d.reports || {}; state.tenantReports = r; const s = r.resumen || {};
     $('#tenantReportKpis').innerHTML = kpi('Ventas del periodo', money(s.totalVentas), (s.cantidadVentas || 0) + ' operaciones') + kpi('Inventario a costo', money(s.valorCosto), (s.productos || 0) + ' productos')
-      + kpi('Inventario a venta', money(s.valorVenta), (s.unidadesStock || 0) + ' unidades en stock');
-    $('#tenantSalesBody').innerHTML = (r.ventas || []).slice().reverse().map(v => `<tr><td>${esc(fmtDT(v.Fecha))}</td><td>${esc(v.ID_Venta)}</td><td>${esc(v.Cliente_Nombre)}</td><td>${esc(v.Metodo_Pago)}</td><td class="num">${money(v.Subtotal)}</td><td class="num">${money(v.IGV_Impuesto)}</td><td class="num"><b>${money(v.Total)}</b></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No hay ventas en este periodo.</td></tr>';
+      + kpi('Inventario a venta', money(s.valorVenta), (s.unidadesStock || 0) + ' unidades en stock')
+      + kpi('Utilidad estimada', money(s.utilidad), 'Ventas sin IGV − costo actual', Number(s.utilidad) < 0 ? 'bad' : 'ok');
+    $('#tenantSalesBody').innerHTML = (r.ventas || []).slice().reverse().map(v => `<tr><td>${esc(fmtDT(v.Fecha))}</td><td>${esc(nroCI(v))}</td><td>${esc(v.Cliente_Nombre)}</td><td>${esc(v.Metodo_Pago)}</td><td class="num">${money(v.Subtotal)}</td><td class="num">${money(v.IGV_Impuesto)}</td><td class="num"><b>${money(v.Total)}</b></td><td class="whitespace-nowrap"><button class="link" data-reprint="${esc(v.ID_Venta)}" data-fmt="ticket">Ticket</button> · <button class="link" data-reprint="${esc(v.ID_Venta)}" data-fmt="a4">A4</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty">No hay ventas en este periodo.</td></tr>';
     const prods = (r.inventario && r.inventario.length) ? r.inventario : (state.productos || []);
     $('#tenantKardexBody').innerHTML = (r.kardex || []).slice().reverse().map(m => {
       const p = prods.find(x => String(x.SKU) === String(m.SKU)), inc = /ENTRADA|INICIAL/.test(m.Tipo);
@@ -318,8 +472,33 @@ async function loadTenantReports() {
     }).join('') || '<tr><td colspan="8" class="empty">No hay movimientos para este filtro.</td></tr>';
     $('#kardexNotice').textContent = 'El Kardex contiene los movimientos guardados desde la activación del registro de inventario; los anteriores no pueden reconstruirse.';
     $('#tenantValuedBody').innerHTML = (r.inventario || []).map(p => `<tr><td>${esc(p.SKU)}</td><td>${esc(p.Nombre)}</td><td class="num">${Number(p.Stock || 0)}</td><td class="num">${money(p.Precio_Costo)}</td><td class="num">${money(p.Valor_Costo)}</td><td class="num">${money(p.Precio_Venta)}</td><td class="num"><b>${money(p.Valor_Venta)}</b></td></tr>`).join('') || '<tr><td colspan="7" class="empty">No hay productos registrados.</td></tr>';
+    renderReportExtras(r);
   } catch (e) { fail(e); }
 }
+function renderReportExtras(r) {
+  const days = (r.porDia || []).slice(-14).map(d => ({label: String(d.label).slice(5), value: d.total}));
+  vbars($('#repDayChart'), days, v => 'S/ ' + Math.round(v));
+  const f = v => money(v);
+  hbars($('#repMethod'), (r.porMetodo || []).map(x => ({label: `${x.label} (${x.n})`, value: x.total})), f);
+  hbars($('#repTop'), (r.topProductos || []).slice(0, 8).map(x => ({label: `${x.label} · ${x.cant} uds.`, value: x.total})), f);
+  hbars($('#repCat'), (r.porCategoria || []).map(x => ({label: `${x.label} · utilidad ${money(x.utilidad)}`, value: x.total})), f);
+  hbars($('#repSeller'), (r.porVendedor || []).map(x => ({label: `${x.label} (${x.n})`, value: x.total})), f);
+  const inv = r.inventario || [], cat = {};
+  inv.forEach(p => { const k = p.Categoria || 'Sin categoría'; cat[k] = (cat[k] || 0) + Number(p.Valor_Costo || 0); });
+  hbars($('#valuedCat'), Object.entries(cat).sort((a, b) => b[1] - a[1]).map(([label, value]) => ({label, value: round2(value)})), f);
+  const tc = inv.reduce((a, p) => a + Number(p.Valor_Costo || 0), 0), tv = inv.reduce((a, p) => a + Number(p.Valor_Venta || 0), 0), tu = inv.reduce((a, p) => a + Number(p.Stock || 0), 0);
+  if (inv.length) $('#tenantValuedBody').insertAdjacentHTML('beforeend', `<tr style="font-weight:700"><td colspan="2">TOTAL (utilidad potencial ${money(tv - tc)})</td><td class="num">${tu}</td><td></td><td class="num">${money(tc)}</td><td></td><td class="num">${money(tv)}</td></tr>`);
+  $('#tenantCajasBody').innerHTML = (r.cajas || []).slice().reverse().map(c => {
+    const dif = Number(c.Diferencia || 0), open = c.Estado === 'ABIERTA';
+    return `<tr><td>${esc(fmtDT(c.Apertura))}</td><td>${open ? '—' : esc(fmtDT(c.Cierre))}</td><td>${esc(c.Usuario_Apertura)}${c.Usuario_Cierre && c.Usuario_Cierre !== c.Usuario_Apertura ? ' / ' + esc(c.Usuario_Cierre) : ''}</td><td class="num">${money(c.Monto_Inicial)}</td><td class="num">${open ? '—' : money(c.Ventas_Efectivo)}</td><td class="num">${open ? '—' : money(c.Esperado)}</td><td class="num">${open ? '—' : money(c.Monto_Contado)}</td><td class="num" style="color:var(${dif < 0 ? '--bad' : dif > 0 ? '--warn' : '--ok'})">${open ? '—' : (dif > 0 ? '+' : '') + money(dif)}</td><td><span class="badge ${open ? 'b-warn' : 'b-ok'}">${open ? 'Abierta' : 'Cerrada'}</span></td><td>${open ? '' : `<button class="link" data-cierre="${esc(c.ID)}">Imprimir</button>`}</td></tr>`;
+  }).join('') || '<tr><td colspan="10" class="empty">No hay cajas en este periodo.</td></tr>';
+}
+$('#tenantCajasBody').onclick = e => {
+  const id = e.target.closest('[data-cierre]')?.dataset.cierre, c = (state.tenantReports?.cajas || []).find(x => x.ID === id); if (!c) return;
+  let r = {}; try { r = JSON.parse(c.Resumen_JSON || '{}'); } catch (x) {}
+  printCierre(c, r);
+};
+$('#exportCajas').onclick = () => exportRowsCsv('TechPOS_cierres_caja.csv', (state.tenantReports?.cajas || []).map(({Resumen_JSON, ...c}) => c));
 $('#repApply').onclick = loadTenantReports;
 $('#exportSales').onclick = () => exportRowsCsv('TechPOS_reporte_ventas.csv', state.tenantReports?.ventas || []);
 $('#exportKardex').onclick = () => exportRowsCsv('TechPOS_kardex.csv', state.tenantReports?.kardex || []);
