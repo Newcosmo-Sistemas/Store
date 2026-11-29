@@ -1,5 +1,5 @@
 // TechPOS SaaS · Frontend (panel tipo dashboard)
-const API_URL = 'https://script.google.com/macros/s/AKfycbzjQA9ToJ-Kf6ZDSEFU06LFQvYClOpJYJ0AaK9O-UeAM5WKgHpDyFZKr3pSq_ILjwTqUw/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbyhn2T56hM6w0188si38mvx-OhYIo6kE0oMvka-JxQ_s1eLLlAMy9eccpM7GNzWx-z2/exec';
 const APP_VERSION = 'TECHPOS v1.0';
 const SUPPORT_WHATSAPP = '';   // WhatsApp de soporte con código de país, sin + ni espacios. Ej.: '51987654321'
 const IGV_RATE = 0.18, LOW_STOCK = 3, EXPIRY_WARN_DAYS = 15;
