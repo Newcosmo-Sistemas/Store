@@ -28,7 +28,7 @@
 
 <!-- ============ LOGIN ============ -->
 <div id="loginScreen" class="login-screen">
-  <form id="loginForm" class="login-card">
+  <form id="loginForm" class="login-card" method="post" action="#" onsubmit="return false">
     <img src="logo.png" alt="Logo de TechPOS" class="login-logo-img" width="323" height="365">
     <div class="text-center"><h1>Bienvenido a TechPOS</h1><p>Ingresa con tu usuario para continuar</p></div>
     <label class="field">Usuario
@@ -527,6 +527,14 @@
 </dialog>
 
 <div id="toast" class="hidden" role="status" aria-live="polite"></div>
-<script src="app.js?v=11"></script>
+<script>
+  // Aviso si la aplicación no logró cargar (archivo faltante, desactualizado o con error).
+  setTimeout(function () {
+    if (window.__techposLoaded) return;
+    var e = document.getElementById('loginError');
+    if (e) e.textContent = 'No se pudo cargar la aplicación. Recarga con Ctrl+F5; si sigue igual, avisa a soporte.';
+  }, 6000);
+</script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
