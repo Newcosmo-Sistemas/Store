@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <script src="https://cdn.tailwindcss.com"></script>
 <script>tailwind.config={darkMode:'class'};try{if(localStorage.getItem('tp_theme')==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
-<link rel="stylesheet" href="styles.css?v=9">
+<link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
 
@@ -126,24 +126,44 @@
       </section>
 
       <!-- ===== NEGOCIO: Punto de venta ===== -->
-      <section id="view-pos" class="view hidden grid lg:grid-cols-3 gap-4 items-start">
-        <div class="lg:col-span-2">
-          <div id="cajaBar" class="card flex flex-wrap items-center gap-3 mb-3"></div>
-          <input id="search" placeholder="Buscar por nombre o escanear SKU + Enter…" class="input mb-3" aria-label="Buscar producto">
-          <div id="cats" class="flex flex-wrap gap-2 mb-3"></div>
-          <div id="grid" class="grid sm:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+      <section id="view-pos" class="view hidden space-y-3">
+        <div id="cajaBar" class="card flex flex-wrap items-center gap-3"></div>
+
+        <div class="card pos-head">
+          <label class="field">Cliente · DNI / RUC<input id="posDoc" list="clientDocs" autocomplete="off" placeholder="Busca o escribe el documento" class="input"></label>
+          <label class="field">Nombre del cliente<input id="posName" list="clientNames" autocomplete="off" placeholder="Cliente general" class="input"><span id="posClientInfo" class="hint"></span></label>
+          <input type="hidden" id="posClientId">
+          <datalist id="clientDocs"></datalist><datalist id="clientNames"></datalist>
+          <div class="field">Fecha<div id="posDate" class="pos-val"></div></div>
+          <div class="field">Vendedor<div id="posSeller" class="pos-val"></div></div>
         </div>
-        <aside class="card lg:sticky" style="top:5rem">
-          <h2 class="mb-3">Carrito</h2>
-          <div id="cart" class="space-y-3 overflow-auto" style="max-height:22rem"></div>
-          <div class="totals">
-            <div><span class="muted">Subtotal</span><span id="tSub">S/ 0.00</span></div>
-            <div><span class="muted">IGV (18%)</span><span id="tIgv">S/ 0.00</span></div>
-            <div class="grand"><span>Total</span><span id="tTot">S/ 0.00</span></div>
+
+        <div class="card pos-search">
+          <label class="field" for="search">Producto</label>
+          <input id="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchResults" placeholder="Escribe nombre, marca o código · Enter con un código exacto lo agrega directo" class="input" style="margin-top:.3rem">
+          <div id="searchResults" class="search-results hidden" role="listbox"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Productos agregados <span id="cartCount" class="muted" style="font-weight:500"></span></h2></div>
+          <div class="table-wrap"><table class="tbl pos-table"><thead><tr><th>Código</th><th>Descripción</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">% Dscto</th><th class="num">P. venta</th><th class="num">Total</th><th></th></tr></thead><tbody id="cartBody"></tbody></table></div>
+        </div>
+
+        <div class="card pos-foot">
+          <div class="pos-stats">
+            <div><span class="muted">Unidades</span><b id="tUnits">0</b></div>
+            <div><span class="muted">Ahorro por descuentos</span><b id="tSave">S/ 0.00</b></div>
+            <div><span class="muted">Subtotal</span><b id="tSub">S/ 0.00</b></div>
+            <div><span class="muted">IGV (18%)</span><b id="tIgv">S/ 0.00</b></div>
           </div>
-          <button id="btnPay" class="btn w-full mt-3" disabled>Cobrar</button>
-          <button id="btnClear" class="btn-sec w-full mt-2">Vaciar carrito</button>
-        </aside>
+          <div class="pos-grand"><span>TOTAL</span><span id="tTot">S/ 0.00</span></div>
+          <div class="pos-actions"><button id="btnClear" class="btn-sec">Vaciar</button><button id="btnPay" class="btn" disabled>Cobrar</button></div>
+        </div>
+
+        <details class="card"><summary class="font-medium" style="cursor:pointer">Catálogo rápido (tocar para agregar)</summary>
+          <div id="cats" class="flex flex-wrap gap-2 my-3"></div>
+          <div id="grid" class="grid sm:grid-cols-2 xl:grid-cols-4 gap-3"></div>
+        </details>
       </section>
 
       <!-- ===== NEGOCIO: Inventario ===== -->
@@ -375,14 +395,12 @@
   </div>
 </dialog>
 
-<dialog id="payDlg" class="dlg">
+<dialog id="payDlg" class="dlg" style="width:min(36rem,calc(100vw - 2rem))">
   <form id="payForm" method="dialog">
     <h2>Cobrar <span id="payTotal" class="brand-text"></span></h2>
-    <input name="cliente_id" type="hidden">
-    <input name="cliente_doc" id="payDoc" list="clientDocs" autocomplete="off" placeholder="DNI / RUC (busca o escribe)" class="input" aria-label="Documento">
-    <input name="cliente_nombre" id="payName" list="clientNames" autocomplete="off" placeholder="Cliente (opcional)" class="input" aria-label="Cliente">
-    <datalist id="clientDocs"></datalist><datalist id="clientNames"></datalist>
-    <p id="payClientInfo" class="hint" style="margin:0"></p>
+    <p id="payClient" class="text-sm muted" style="margin:0"></p>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th>Código</th><th>Descripción</th><th class="num">Cant.</th><th class="num">P. venta</th><th class="num">Total</th></tr></thead><tbody id="paySummary"></tbody></table></div>
+    <div id="payTotals" class="totals" style="margin-top:0"></div>
     <select name="metodo" class="input" aria-label="Método de pago"><option>Efectivo</option><option>Tarjeta</option><option>Yape/Plin</option><option>Transferencia</option><option>Crédito</option></select>
     <label class="field">Comprobante interno<select name="formato" class="input"><option value="ticket">Ticket 80 mm</option><option value="a4">Hoja A4</option><option value="none">No imprimir</option></select></label>
     <div class="dlg-foot"><button type="button" class="btn-sec" data-close>Cancelar</button><button id="btnConfirm" class="btn">Confirmar e imprimir</button></div>
@@ -400,6 +418,23 @@
     </dl>
     <div class="dlg-foot"><button type="button" class="btn-sec" data-close>Cerrar</button><button type="button" id="supportBtn" class="btn">Contactar Soporte Técnico</button></div>
   </div>
+</dialog>
+
+<dialog id="addDlg" class="dlg" style="width:min(40rem,calc(100vw - 2rem))">
+  <form id="addForm" method="dialog">
+    <h2 id="addTitle">Agregar producto</h2>
+    <div id="addInfo" class="text-sm"></div>
+    <div class="grid grid-cols-3 gap-2">
+      <label class="field">Cantidad<input id="addQty" type="number" min="1" step="1" value="1" required class="input"></label>
+      <label class="field">% Dscto<input id="addDesc" type="number" min="0" step="0.5" value="0" class="input"></label>
+      <label class="field">P. venta<input id="addPU" class="input" readonly></label>
+    </div>
+    <p id="addLine" class="text-sm" style="margin:0"></p>
+    <div><b class="text-sm">Resumen de la venta</b>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Código</th><th>Descripción</th><th class="num">Cant.</th><th class="num">P. venta</th><th class="num">Total</th></tr></thead><tbody id="addSummary"></tbody></table></div>
+      <div id="addTotals" class="totals" style="margin-top:.4rem"></div></div>
+    <div class="dlg-foot"><button type="button" class="btn-sec" data-close>Cancelar</button><button class="btn">Agregar a la venta</button></div>
+  </form>
 </dialog>
 
 <dialog id="cajaMovDlg" class="dlg">
@@ -492,6 +527,6 @@
 </dialog>
 
 <div id="toast" class="hidden" role="status" aria-live="polite"></div>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
