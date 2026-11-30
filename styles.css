@@ -126,6 +126,28 @@ table.tbl{width:100%;font-size:.88rem;border-collapse:collapse}
 .totals div{display:flex;justify-content:space-between;padding:.12rem 0}
 .totals .grand{font-size:1.25rem;font-weight:700}
 
+/* Punto de venta */
+.pos-head{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.8rem}
+.pos-val{margin-top:.3rem;padding:.55rem .75rem;border-radius:.6rem;background:var(--surface-2);border:1px solid var(--line);font-weight:600}
+.pos-search{position:relative;z-index:20}
+.search-results{position:absolute;left:1.1rem;right:1.1rem;top:calc(100% - .6rem);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 14px 36px rgba(0,0,0,.28);max-height:22rem;overflow:auto;z-index:50}
+.sr-row{display:grid;grid-template-columns:6.5rem minmax(0,1fr) 8rem 5.5rem 6.5rem;gap:.7rem;align-items:center;width:100%;text-align:left;padding:.55rem .85rem;border-bottom:1px solid var(--line);cursor:pointer;font-size:.88rem}
+.sr-row:last-child{border-bottom:0}
+.sr-row.sr-head{position:sticky;top:0;background:var(--surface-2);font-size:.75rem;font-weight:600;color:var(--muted);cursor:default}
+.sr-row:not(.sr-head):hover,.sr-row.active{background:var(--brand-soft)}
+.sr-row.off{opacity:.5;cursor:not-allowed}
+.sr-row .num{text-align:right}
+.sr-row .sub{display:block;font-size:.74rem;color:var(--muted)}
+.pos-table .cart-in{width:4.6rem;text-align:right;padding:.3rem .45rem}
+.pos-foot{display:grid;grid-template-columns:1fr auto auto;gap:1rem;align-items:center}
+.pos-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.6rem 1rem}
+.pos-stats div{display:flex;flex-direction:column;font-size:.85rem}.pos-stats b{font-size:1rem}
+.pos-grand{display:flex;align-items:center;gap:1rem;justify-content:space-between;background:var(--brand);color:#fff;border-radius:var(--radius);padding:.7rem 1.2rem;font-weight:700;font-size:1.6rem;min-width:15rem}
+.pos-grand span:first-child{font-size:.85rem;opacity:.85}
+.pos-actions{display:flex;flex-direction:column;gap:.4rem}
+@media (max-width:900px){.pos-foot{grid-template-columns:1fr}.pos-grand{min-width:0}.pos-actions{flex-direction:row}.pos-actions .btn,.pos-actions .btn-sec{flex:1}
+  .sr-row{grid-template-columns:minmax(0,1fr) 5rem 5.5rem}.sr-row .sr-code,.sr-row .sr-brand{display:none}}
+
 /* Diálogos */
 dialog.dlg{border:1px solid var(--line);border-radius:var(--radius);padding:0;background:var(--surface);color:var(--text);width:min(32rem,calc(100vw - 2rem));max-height:calc(100vh - 2rem);box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog.dlg::backdrop{background:rgba(10,12,28,.55)}
